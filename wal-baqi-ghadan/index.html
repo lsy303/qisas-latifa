@@ -45,6 +45,11 @@
   #book-wrap{position:relative}
   #book{box-shadow:0 18px 50px rgba(0,0,0,.55);border-radius:6px}
   .page{background:var(--cream)}
+  .slider{position:relative;overflow:hidden;background:var(--cream)}
+  .slide{position:absolute;inset:0;transition:transform .4s ease, opacity .4s ease}
+  .slide img{width:100%;height:100%;display:block;object-fit:cover}
+  .slide.after{transform:translateX(-100%);opacity:0}
+  .slide.before{transform:translateX(100%);opacity:0}
   .page img{width:100%;height:100%;display:block;object-fit:cover;pointer-events:none}
   .bar{
     display:flex;align-items:center;justify-content:center;gap:14px;
@@ -129,27 +134,51 @@ function build(){
     readIdx = nowSingle ? Math.min(M-1, 2*readIdx) : Math.floor(readIdx/2);
     single = nowSingle;
   }
-  if (pf){ try{ pf.destroy(); }catch(e){} }
+  if (pf){ try{ pf.destroy(); }catch(e){} pf = null; }
   const wrap = document.getElementById('book-wrap');
   wrap.innerHTML = '<div id="book"></div>';
   const el = document.getElementById('book');
-  const list = single ? [...PAGES].reverse() : [...SPREADS].reverse().flat();
-  list.forEach(src=>{
-    const d = document.createElement('div'); d.className='page';
-    d.innerHTML = '<img alt="" src="'+src+'">'; el.appendChild(d);
-  });
   const s = size();
-  wrap.style.width = single ? s.pw+'px' : '';
-  pf = new St.PageFlip(el, {
-    width: s.pw, height: s.h, size: 'fixed',
-    usePortrait: single, showCover: false, drawShadow: true, maxShadowOpacity: .4,
-    flippingTime: single ? 700 : 900, mobileScrollSupport: false, startPage: toLib(readIdx),
-    showPageCorners: true, autoSize: false
-  });
-  pf.loadFromHTML(el.querySelectorAll('.page'));
-  pf.on('flip', e => { readIdx = toRead(e.data); ui(); });
+  if (single){
+    // Phone held upright: one page at a time, simple slide (no page-curl).
+    wrap.style.width = s.pw+'px';
+    el.className = 'slider'; el.style.width = s.pw+'px'; el.style.height = s.h+'px';
+    PAGES.forEach(src => {
+      const d = document.createElement('div'); d.className = 'slide';
+      d.innerHTML = '<img alt="" data-src="'+src+'">'; el.appendChild(d);
+    });
+    showSlide(readIdx, true);
+  } else {
+    el.className = '';
+    [...SPREADS].reverse().flat().forEach(src=>{
+      const d = document.createElement('div'); d.className='page';
+      d.innerHTML = '<img alt="" src="'+src+'">'; el.appendChild(d);
+    });
+    wrap.style.width = '';
+    pf = new St.PageFlip(el, {
+      width: s.pw, height: s.h, size: 'fixed',
+      usePortrait: false, showCover: false, drawShadow: true, maxShadowOpacity: .4,
+      flippingTime: 900, mobileScrollSupport: false, startPage: toLib(readIdx),
+      showPageCorners: true, autoSize: false
+    });
+    pf.loadFromHTML(el.querySelectorAll('.page'));
+    pf.on('flip', e => { readIdx = toRead(e.data); ui(); });
+  }
   ui();
   rotateHint();
+}
+
+function showSlide(n, instant){
+  const slides = document.querySelectorAll('#book .slide');
+  if (!slides.length || n < 0 || n >= slides.length) return;
+  slides.forEach((d,i) => {
+    if (instant) d.style.transition = 'none';
+    d.classList.toggle('after', i > n);   // upcoming pages wait on the left (RTL)
+    d.classList.toggle('before', i < n);
+    if (Math.abs(i-n) <= 2){ const im = d.querySelector('img[data-src]'); if (im){ im.src = im.dataset.src; im.removeAttribute('data-src'); } }
+  });
+  if (instant) requestAnimationFrame(() => slides.forEach(d => d.style.transition = ''));
+  readIdx = n; ui();
 }
 
 function rotateHint(){
@@ -163,12 +192,17 @@ function ui(){
   document.getElementById('first').disabled = readIdx <= 0;
 }
 
-const goNext = () => { if (readIdx < total()-1) pf.flipPrev('bottom'); };
-const goPrev = () => { if (readIdx > 0) pf.flipNext('bottom'); };
+const goNext = () => { if (readIdx < total()-1){ if (single) showSlide(readIdx+1); else pf.flipPrev('bottom'); } };
+const goPrev = () => { if (readIdx > 0){ if (single) showSlide(readIdx-1); else pf.flipNext('bottom'); } };
 
 document.getElementById('next').onclick = goNext;
 document.getElementById('prev').onclick = goPrev;
-document.getElementById('first').onclick = () => { readIdx = 0; pf.turnToPage(toLib(0)); ui(); };
+document.getElementById('first').onclick = () => { if (single) showSlide(0); else { readIdx = 0; pf.turnToPage(toLib(0)); ui(); } };
+// swipe on phones held upright: swiping right brings the next page (Arabic book)
+{ let sx=0, sy=0; const st = document.getElementById('stage');
+  st.addEventListener('touchstart', e => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, {passive:true});
+  st.addEventListener('touchend', e => { if (!single) return; const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+    if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy)*1.4){ dx > 0 ? goNext() : goPrev(); } }, {passive:true}); }
 document.getElementById('fs').onclick = () => {
   const d = document.documentElement;
   if (!document.fullscreenElement && d.requestFullscreen) d.requestFullscreen().catch(()=>{});
