@@ -103,7 +103,8 @@ const RATIO = 1125/2000;            // spread height / spread width
 let pf = null, readIdx = 0, single = false;
 const M = 2*N;
 // Reading order of single pages: in each RTL spread the right page comes first.
-const PAGES = []; SPREADS.forEach(([l,r]) => { PAGES.push(r, l); });
+// On phones held upright, text pages use an enlarged crop (green margins removed).
+const PAGES = []; SPREADS.forEach(([l,r],i) => { PAGES.push(r, i ? l.replace('a.jpg','a-m.jpg') : l); });
 
 // RTL book: library pages are in reverse reading order and we start at the end,
 // so turning forward in the story = flipPrev.
